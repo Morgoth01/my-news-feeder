@@ -28,7 +28,7 @@ namespace MyNewsFeeder.ViewModels
         public string Link => _item.Link;
         public DateTime PublicationDate => _item.PublicationDate;
         public DateTime? ArchivedAt => _item.ArchivedAt;
-        public string ArchiveDayGroup => ArchivedAt?.ToString("yyyy-MM-dd  dddd, dd MMM yyyy") ?? "Unknown archive day";
+        public DateTime? ArchiveDayGroup => ArchivedAt?.Date;
         public string ArchiveMonthGroup => ArchivedAt?.ToString("yyyy-MM  MMMM yyyy") ?? "Unknown archive month";
         public bool IsRead => _item.IsRead;
         public bool IsUnread => _item.IsUnread;

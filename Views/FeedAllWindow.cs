@@ -82,6 +82,7 @@ namespace MyNewsFeeder.Views
             UpdateFeedHeader();
             UpdatePreviewState();
             UpdateButtons();
+            _viewModel.PropertyChanged += ViewModel_PropertyChanged;
         }
 
         private void FeedAllWindow_Loaded(object sender, RoutedEventArgs e)
@@ -92,6 +93,7 @@ namespace MyNewsFeeder.Views
 
         private void FeedAllWindow_Closed(object sender, EventArgs e)
         {
+            _viewModel.PropertyChanged -= ViewModel_PropertyChanged;
             SaveWindowPreferences();
 
             try
@@ -328,6 +330,7 @@ namespace MyNewsFeeder.Views
                     ? _viewModel.GetAdvertisementKeywordsSnapshot()
                     : new System.Collections.Generic.List<string>();
 
+                _feedService.History = _viewModel.HistoryCollector;
                 var items = await _feedService.FetchArticlesForFeedAsync(
                     _feed,
                     keywordFilter: null,
@@ -428,6 +431,7 @@ namespace MyNewsFeeder.Views
                 Url = feed.Url,
                 Category = feed.Category,
                 IsEnabled = feed.IsEnabled,
+                MaxArticlesPerFeed = feed.MaxArticlesPerFeed,
                 IsImportant = feed.IsImportant
             };
         }
@@ -600,12 +604,18 @@ namespace MyNewsFeeder.Views
             }
         }
 
+        private void ViewModel_PropertyChanged(object sender, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(MainViewModel.DateFormat))
+                UpdatePreviewState();
+        }
+
         private void UpdatePreviewState()
         {
             var hasSelection = _selectedItem != null;
             PreviewTitleTextBlock.Text = hasSelection ? _selectedItem.Title : "Select an article";
             PreviewMetaTextBlock.Text = hasSelection
-                ? $"{_selectedItem.PublicationDate:yyyy-MM-dd HH:mm}  •  {_feed.Name}"
+                ? $"{DateDisplay.Current.FormatDate(_selectedItem.PublicationDate)}  •  {_feed.Name}"
                 : "The selected article will appear here.";
 
             if (!hasSelection)

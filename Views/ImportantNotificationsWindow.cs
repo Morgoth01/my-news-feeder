@@ -461,7 +461,7 @@ namespace MyNewsFeeder.Views
             var feed = System.Web.HttpUtility.HtmlEncode(item?.FeedName ?? "Feed");
             var published = item?.PublicationDate == default
                 ? string.Empty
-                : item.PublicationDate.ToString("yyyy-MM-dd HH:mm");
+                : DateDisplay.Current.FormatDate(item.PublicationDate);
             var encodedPublished = System.Web.HttpUtility.HtmlEncode(published);
             var description = item?.Description ?? string.Empty;
 

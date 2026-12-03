@@ -499,6 +499,13 @@ namespace MyNewsFeeder.Views
         }
 
         private void CloseButton_Click(object sender, RoutedEventArgs e)
-            => Close();
+        {
+            if (FeedsGrid.CommitEdit(DataGridEditingUnit.Cell, true) &&
+                FeedsGrid.CommitEdit(DataGridEditingUnit.Row, true) &&
+                DataContext is FeedManagerViewModel viewModel)
+            {
+                viewModel.CloseCommand.Execute(this);
+            }
+        }
     }
 }

@@ -709,7 +709,7 @@ namespace MyNewsFeeder.Services
                         {
                             lastUpdate = fileTime;
                         }
-                        availableLists.Add($"{filterList.Key} ({fileTime:yyyy-MM-dd HH:mm})");
+                        availableLists.Add($"{filterList.Key} ({DateDisplay.Current.FormatDate(fileTime)})");
                     }
                     else
                     {

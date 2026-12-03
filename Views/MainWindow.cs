@@ -305,9 +305,12 @@ namespace MyNewsFeeder.Views
             }
 
             UpdateSelectedMainArticleContextItems(item);
-            if (_viewModel?.ArticleClickCommand?.CanExecute(item) == true)
+            var command = e.ClickCount == 2
+                ? _viewModel?.OpenArticleInWindowCommand
+                : _viewModel?.ArticleClickCommand;
+            if (command?.CanExecute(item) == true)
             {
-                _viewModel.ArticleClickCommand.Execute(item);
+                command.Execute(item);
             }
 
             e.Handled = true;
@@ -329,6 +332,14 @@ namespace MyNewsFeeder.Views
 
             UpdateSelectedMainArticleContextItems(item);
             itemContainer.Focus();
+        }
+
+        private void MainArticleContextMenu_Opened(object sender, RoutedEventArgs e)
+        {
+            if (sender is ContextMenu { PlacementTarget: FrameworkElement { DataContext: FeedItem item } })
+            {
+                UpdateSelectedMainArticleContextItems(item);
+            }
         }
 
         private void UpdateSelectedMainArticleContextItems(FeedItem fallbackItem)
@@ -493,12 +504,19 @@ namespace MyNewsFeeder.Views
             e.Handled = true;
         }
 
+        internal bool ShowDataMigrationNoticeOnLoad { get; set; }
+
         private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
         {
             _viewModel = DataContext as MainViewModel;
             WindowThemeHelper.Apply(this, _viewModel?.DarkMode == true);
             UpdatePaneToggleButtons();
             await Dispatcher.Yield(DispatcherPriority.Render);
+            if (ShowDataMigrationNoticeOnLoad)
+            {
+                ShowDataMigrationNoticeOnLoad = false;
+                WindowThemeHelper.ShowDialogPrepared(new DataMigrationNotice { Owner = this });
+            }
             _viewModel?.StartInitialRefresh();
             _ = InitializeStartupInfrastructureAsync();
 

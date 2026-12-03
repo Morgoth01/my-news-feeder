@@ -178,7 +178,7 @@
                                         </StackPanel>
 
                                         <!-- Feeds DataGrid -->
-                                        <DataGrid Grid.Row="1"
+                                        <DataGrid x:Name="FeedsGrid" Grid.Row="1"
                                                   ItemsSource="{Binding Feeds}"
                                                   SelectedItem="{Binding SelectedFeed}"
                                                   AutoGenerateColumns="False"
@@ -316,6 +316,13 @@
                                                                 </DataGridTemplateColumn.CellTemplate>
                                                         </DataGridTemplateColumn>
 
+                                                        <DataGridTextColumn Width="100"
+                                                                            Binding="{Binding MaxArticlesPerFeed, TargetNullValue='', UpdateSourceTrigger=LostFocus, ValidatesOnExceptions=True}">
+                                                                <DataGridTextColumn.Header>
+                                                                        <TextBlock Text="Max Articles" ToolTip="Enter 1–200 articles per feed. Leave blank to use the global setting."/>
+                                                                </DataGridTextColumn.Header>
+                                                        </DataGridTextColumn>
+
                                                         <!-- Name Column -->
                                                         <DataGridTextColumn Header="Name"
                                                                             Binding="{Binding Name, UpdateSourceTrigger=PropertyChanged}"
@@ -349,8 +356,6 @@
                             HorizontalAlignment="Right"
                             Margin="0,20,0,0">
                         <Button Content="Save Feed Settings"
-                                Command="{Binding CloseCommand}"
-                                CommandParameter="{Binding RelativeSource={RelativeSource AncestorType=Window}}"
                                 Style="{StaticResource AppPrimaryButtonStyle}"
                                 Click="CloseButton_Click"/>
                 </StackPanel>

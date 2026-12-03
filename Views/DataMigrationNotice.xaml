@@ -1,0 +1,19 @@
+<Window x:Class="MyNewsFeeder.Views.DataMigrationNotice"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="App Data Moved" Width="490" SizeToContent="Height" ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="{DynamicResource AppCanvasBrush}"
+        TextElement.Foreground="{DynamicResource MaterialDesignBody}"
+        FontFamily="{DynamicResource MaterialDesignFont}">
+    <StackPanel Margin="22">
+        <TextBlock Text="Your data now stays with your Windows account" FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap"/>
+        <TextBlock Text="My News Feeder now stores settings.json and feeds.json in %LOCALAPPDATA%\MyNewsFeeder. Files that needed moving were copied, and the original files remain as a backup. Future app updates will reuse the data in this folder."
+                   TextWrapping="Wrap" Margin="0,10,0,18"/>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button Content="Open Data Folder" Click="OpenDataFolder_Click" Margin="0,0,8,0"
+                    Style="{StaticResource AppSecondaryButtonStyle}"/>
+            <Button Content="OK" IsDefault="True" IsCancel="True" Style="{StaticResource AppPrimaryButtonStyle}"/>
+        </StackPanel>
+    </StackPanel>
+</Window>

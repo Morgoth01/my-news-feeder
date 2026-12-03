@@ -1,10 +1,13 @@
 using System;
+using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows;
 using MyNewsFeeder.Views;
 using MyNewsFeeder.ViewModels;
+using MyNewsFeeder.Services;
 
 namespace MyNewsFeeder
 {
@@ -72,9 +75,38 @@ namespace MyNewsFeeder
                 // Ignore failures; app can still run without an explicit AppUserModelID.
             }
 
-            var mainWindow = new MainWindow();
+            bool migrated;
+            try
+            {
+                migrated = SettingsService.MigrateLegacyProfile(SettingsService.DataDirectory,
+                    Environment.CurrentDirectory, AppContext.BaseDirectory);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                WriteDiagnosticLog("Profile migration", ex);
+                MessageBox.Show($"My News Feeder could not set up its data folder at:\n{SettingsService.DataDirectory}\n\n{ex.Message}\n\nFix the problem and start the app again. Existing files were left in place.",
+                    "Unable to move app data", MessageBoxButton.OK, MessageBoxImage.Error);
+                Shutdown(1);
+                return;
+            }
+
+            var mainWindow = new MainWindow { ShowDataMigrationNoticeOnLoad = migrated };
 
             mainWindow.Show();
+        }
+
+        internal static void OpenDataFolder(Window owner)
+        {
+            try
+            {
+                Directory.CreateDirectory(SettingsService.DataDirectory);
+                Process.Start(new ProcessStartInfo(SettingsService.DataDirectory) { UseShellExecute = true });
+            }
+            catch (Exception ex) when (ex is Win32Exception or IOException or UnauthorizedAccessException)
+            {
+                MessageBox.Show(owner, $"Could not open '{SettingsService.DataDirectory}'.\n\n{ex.Message}",
+                    "Unable to open data folder", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
         }
 
         protected override void OnExit(ExitEventArgs e)

@@ -63,6 +63,22 @@ namespace MyNewsFeeder.Models
             }
         }
 
+        private int? _maxArticlesPerFeed;
+
+        public int? MaxArticlesPerFeed
+        {
+            get => _maxArticlesPerFeed;
+            set
+            {
+                var limit = value.HasValue ? System.Math.Clamp(value.Value, 1, AppSettings.MaxArticlesPerFeedLimit) : (int?)null;
+                if (_maxArticlesPerFeed != limit)
+                {
+                    _maxArticlesPerFeed = limit;
+                    OnPropertyChanged(nameof(MaxArticlesPerFeed));
+                }
+            }
+        }
+
         protected virtual void OnPropertyChanged(string propertyName)
         {
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));

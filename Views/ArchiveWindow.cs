@@ -270,6 +270,8 @@ namespace MyNewsFeeder.Views
                 param => param is CollectionViewGroup group && GetItemsForGroup(group).Count > 0);
             _isUpdatingControls = true;
             InitializeComponent();
+            DatePickerDisplay.ApplyTo(ArchivedFromDatePicker);
+            DatePickerDisplay.ApplyTo(ArchivedToDatePicker);
             PreviewWebView.PreviewKeyDown += PreviewWebView_PreviewKeyDown;
             WindowThemeHelper.Prepare(this);
             Loaded += ArchiveWindow_Loaded;
@@ -610,6 +612,12 @@ namespace MyNewsFeeder.Views
 
         private void ViewModel_PropertyChanged(object sender, PropertyChangedEventArgs e)
         {
+            if (e.PropertyName == nameof(MainViewModel.DateFormat))
+            {
+                UpdatePreviewState();
+                return;
+            }
+
             if (e.PropertyName != nameof(MainViewModel.IsLoading) || _viewModel == null)
             {
                 return;
@@ -1965,7 +1973,9 @@ namespace MyNewsFeeder.Views
             {
                 PreviewPrimaryMetaValueTextBlock.Text = hasSingleSelection
                     ? (_currentMode == LibrarySectionMode.Archive
-                        ? (SelectedArchiveEntry.ArchivedAt?.ToString("yyyy-MM-dd HH:mm") ?? "-")
+                        ? (SelectedArchiveEntry.ArchivedAt is DateTime archivedAt
+                            ? DateDisplay.Current.FormatDate(archivedAt)
+                            : "-")
                         : GetCurrentModeLabel())
                     : string.Empty;
             }
@@ -2036,8 +2046,8 @@ namespace MyNewsFeeder.Views
                 SelectionSummaryRangeTextBlock.Text = archivedDates.Count == 0
                     ? "No archived date available"
                     : archivedDates.First() == archivedDates.Last()
-                        ? archivedDates.First().ToString("yyyy-MM-dd HH:mm")
-                        : $"{archivedDates.First():yyyy-MM-dd HH:mm} to {archivedDates.Last():yyyy-MM-dd HH:mm}";
+                        ? DateDisplay.Current.FormatDate(archivedDates.First())
+                        : $"{DateDisplay.Current.FormatDate(archivedDates.First())} to {DateDisplay.Current.FormatDate(archivedDates.Last())}";
             }
 
             if (SelectionSummaryFeedsCountTextBlock != null)
@@ -3578,7 +3588,9 @@ namespace MyNewsFeeder.Views
             var encodedTitle = WebUtility.HtmlEncode(title ?? "Article");
             var encodedFeedName = WebUtility.HtmlEncode(SelectedArchiveEntry?.FeedName ?? "Unknown feed");
             var encodedSourceLink = WebUtility.HtmlEncode(SelectedArchiveEntry?.Item?.Link ?? string.Empty);
-            var metaText = WebUtility.HtmlEncode($"{SelectedArchiveEntry?.PublicationDate:yyyy-MM-dd HH:mm}");
+            var metaText = WebUtility.HtmlEncode(SelectedArchiveEntry == null
+                ? string.Empty
+                : DateDisplay.Current.FormatDate(SelectedArchiveEntry.PublicationDate));
 
             return $@"
 <!DOCTYPE html>

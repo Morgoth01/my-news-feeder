@@ -511,7 +511,7 @@ Examples:
                 var item = items[i];
                 var state = item.IsUnread ? "*" : " ";
                 builder.AppendLine($"{i + 1,3}. [{state}] {Truncate(item.Title, 92)}");
-                builder.AppendLine($"     {item.PublicationDate:yyyy-MM-dd HH:mm}  {item.FeedName}");
+                builder.AppendLine($"     {DateDisplay.Current.FormatDate(item.PublicationDate)}  {item.FeedName}");
             }
 
             return builder.ToString().TrimEnd();
@@ -558,7 +558,7 @@ Examples:
             var builder = new StringBuilder();
             builder.AppendLine($"[{index}] {item.Title}");
             builder.AppendLine($"Feed: {item.FeedName}");
-            builder.AppendLine($"Date: {item.PublicationDate:yyyy-MM-dd HH:mm}");
+            builder.AppendLine($"Date: {DateDisplay.Current.FormatDate(item.PublicationDate)}");
             builder.AppendLine(readerMode ? "Mode: Reader" : "Mode: Feed summary");
             if (!string.IsNullOrWhiteSpace(item.Link))
             {

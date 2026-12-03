@@ -6,6 +6,7 @@ The Settings window is split into topics on the left and options on the right.
 
 - Dark Mode
 - Show Content Always-On
+- Date format for article dates. Choose EU (`31.12.2026`) or US (`12/31/2026`). Both use 24-hour time.
 
 ## Terminal (Preview)
 
@@ -20,7 +21,8 @@ The Settings window is split into topics on the left and options on the right.
 
 ## Feed Settings
 
-- Max articles per feed
+- Max articles per feed (1–200). Higher limits can make loading and refreshing slower, especially if you have many enabled feeds.
+- Keep Article History for 90 days by default. Set the value to `0` to stop recording new history while keeping existing history searchable.
 
 ## Adblocker
 

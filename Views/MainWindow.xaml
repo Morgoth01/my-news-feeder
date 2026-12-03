@@ -639,6 +639,16 @@
                                          TextAlignment="Center"/>
                         </StackPanel>
                     </Button>
+                    <Button Command="{Binding OpenArticleHistoryCommand}"
+                            Style="{StaticResource SectionShortcutButtonStyle}"
+                            ToolTip="Search previously fetched articles">
+                        <StackPanel Orientation="Vertical" HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <materialDesign:PackIcon Kind="History" Width="20" Height="20" Margin="0,2"
+                                                     Foreground="{DynamicResource PrimaryHueMidBrush}" HorizontalAlignment="Center"/>
+                            <TextBlock Text="History" FontSize="11" Margin="0,6,0,0" TextAlignment="Center"
+                                       Foreground="{DynamicResource MaterialDesignBody}"/>
+                        </StackPanel>
+                    </Button>
                     <Button x:Name="ShowAllSidebarButton"
                             Click="ShowAllSidebarButton_Click"
                             Style="{StaticResource SectionShortcutButtonStyle}">
@@ -807,6 +817,10 @@
                             </Border.InputBindings>
                             <Border.ContextMenu>
                                 <ContextMenu Style="{StaticResource ArticleContextMenuStyle}">
+                                    <MenuItem Header="Open Article"
+                                              Command="{Binding DataContext.OpenArticleInWindowCommand, Source={x:Reference RootWindow}}"
+                                              CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                              Style="{StaticResource ArticleMenuItemStyle}"/>
                                     <MenuItem Header="{Binding IsPinned, Converter={StaticResource BooleanToTextConverter}, ConverterParameter='Unpin|Pin'}"
                                               IsCheckable="True"
                                               IsChecked="{Binding IsPinned}"
@@ -952,7 +966,7 @@
                                                                  Height="14"
                                                                  Foreground="{DynamicResource MaterialDesignBodyLight}"
                                                                  Margin="0,0,6,0"/>
-                                        <TextBlock Text="{Binding PublicationDate, StringFormat={}{0:dd.MM. HH:mm}}"
+                                        <TextBlock Text="{conv:DateDisplayBinding PublicationDate, OmitYear=True}"
                                                    Foreground="{DynamicResource MaterialDesignBodyLight}"
                                                    FontSize="11"
                                                    Margin="0,0,6,0"/>
@@ -1959,13 +1973,13 @@
                                         Margin="0,0,0,8"
                                         Padding="12,8"
                                         CornerRadius="8">
-                                    <Border.InputBindings>
-                                        <MouseBinding MouseAction="LeftDoubleClick"
-                                                      Command="{Binding DataContext.OpenArticleInWindowCommand, ElementName=RootWindow}"
-                                                      CommandParameter="{Binding}"/>
-                                    </Border.InputBindings>
                                     <Border.ContextMenu>
-                                        <ContextMenu Style="{StaticResource ArticleContextMenuStyle}">
+                                        <ContextMenu Style="{StaticResource ArticleContextMenuStyle}"
+                                                     Opened="MainArticleContextMenu_Opened">
+                                            <MenuItem Header="Open Article"
+                                                      Command="{Binding DataContext.OpenArticleFromContextSelectionCommand, Source={x:Reference RootWindow}}"
+                                                      CommandParameter="{Binding SelectedMainArticleContextItems, Source={x:Reference RootWindow}}"
+                                                      Style="{StaticResource ArticleMenuItemStyle}"/>
                                             <MenuItem Header="{Binding IsPinned, Converter={StaticResource BooleanToTextConverter}, ConverterParameter='Unpin|Pin'}"
                                                       IsCheckable="True"
                                                       IsChecked="{Binding IsPinned}"
@@ -2063,7 +2077,7 @@
                                                                          Foreground="{DynamicResource MaterialDesignBodyLight}"
                                                                          Margin="0,0,6,0"/>
                                                 <TextBlock x:Name="MainListPublicationText"
-                                                           Text="{Binding PublicationDate, StringFormat={}{0:dd.MM. HH:mm}}"
+                                                           Text="{conv:DateDisplayBinding PublicationDate, OmitYear=True}"
                                                            Foreground="{DynamicResource MaterialDesignBodyLight}"
                                                            FontSize="11"
                                                            Margin="0,0,6,0"/>

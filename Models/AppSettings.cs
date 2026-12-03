@@ -6,6 +6,10 @@ namespace MyNewsFeeder.Models
 {
     public class AppSettings
     {
+        public const int MaxArticlesPerFeedLimit = 200;
+        public const int DefaultHistoryRetentionDays = 90;
+        public const int MaxHistoryRetentionDays = 3650;
+
         public static readonly string[] DefaultAdvertisementKeywords = new[]
         {
             "advertisement",
@@ -21,6 +25,7 @@ namespace MyNewsFeeder.Models
         public bool LiveRefresh { get; set; } = false;
         public int MaxItems { get; set; } = 10;
         public int MaxFeeds { get; set; } = 10;
+        public int HistoryRetentionDays { get; set; } = DefaultHistoryRetentionDays;
         public string KeywordFilter { get; set; } = string.Empty;
         public int FontSize { get; set; } = 12;
         public double TreeWidth { get; set; } = 250.0;
@@ -48,6 +53,7 @@ namespace MyNewsFeeder.Models
         public List<ImportantNotificationItem> RecentImportantNotifications { get; set; } = new List<ImportantNotificationItem>();
         public int ImportantNotificationsRetentionHours { get; set; } = 24;
         public string Language { get; set; } = "en-US";
+        public DateDisplayFormat DateFormat { get; set; } = DateDisplayFormat.EU;
         public int AutoRefreshIntervalMinutes { get; set; } = 10;
         public int LiveRefreshIntervalSeconds { get; set; } = 60;
         public bool UseCompactArticleCards { get; set; } = false;
@@ -89,7 +95,8 @@ namespace MyNewsFeeder.Models
         public bool IsValid()
         {
             return MaxItems > 0 && MaxItems <= 100 &&
-                   MaxFeeds > 0 && MaxFeeds <= 50 &&
+                   MaxFeeds > 0 && MaxFeeds <= MaxArticlesPerFeedLimit &&
+                   HistoryRetentionDays >= 0 && HistoryRetentionDays <= MaxHistoryRetentionDays &&
                    FontSize >= 8 && FontSize <= 24 &&
                    TreeWidth >= 100 && TreeWidth <= 500 &&
                    ConnectionTimeout > 0 && ConnectionTimeout <= 300 &&
@@ -113,6 +120,7 @@ namespace MyNewsFeeder.Models
             LiveRefresh = false;
             MaxItems = 10;
             MaxFeeds = 10;
+            HistoryRetentionDays = DefaultHistoryRetentionDays;
             KeywordFilter = string.Empty;
             FontSize = 12;
             TreeWidth = 150;
@@ -134,6 +142,7 @@ namespace MyNewsFeeder.Models
             RecentImportantNotifications = new List<ImportantNotificationItem>();
             ImportantNotificationsRetentionHours = 24;
             Language = "en-US";
+            DateFormat = DateDisplayFormat.EU;
             LiveRefreshIntervalSeconds = 60;
             UseCompactArticleCards = false;
             AutoUpdateCheckEnabled = true;
@@ -177,6 +186,7 @@ namespace MyNewsFeeder.Models
                 LiveRefresh = this.LiveRefresh,
                 MaxItems = this.MaxItems,
                 MaxFeeds = this.MaxFeeds,
+                HistoryRetentionDays = this.HistoryRetentionDays,
                 KeywordFilter = this.KeywordFilter,
                 FontSize = this.FontSize,
                 TreeWidth = this.TreeWidth,
@@ -204,6 +214,7 @@ namespace MyNewsFeeder.Models
                 RecentImportantNotifications = new List<ImportantNotificationItem>(this.RecentImportantNotifications ?? new List<ImportantNotificationItem>()),
                 ImportantNotificationsRetentionHours = this.ImportantNotificationsRetentionHours,
                 Language = this.Language,
+                DateFormat = this.DateFormat,
                 AutoRefreshIntervalMinutes = this.AutoRefreshIntervalMinutes,
                 LiveRefreshIntervalSeconds = this.LiveRefreshIntervalSeconds,
                 UseCompactArticleCards = this.UseCompactArticleCards,

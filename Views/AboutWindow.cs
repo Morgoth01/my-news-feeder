@@ -76,6 +76,8 @@ namespace MyNewsFeeder.Views
             await UpdateChecker.RunInteractiveCheckAsync(this, showUpToDateMessage: true, showFailureMessage: true);
         }
 
+        private void OpenDataFolder_Click(object sender, RoutedEventArgs e) => App.OpenDataFolder(this);
+
         private void CloseButton_Click(object sender, RoutedEventArgs e) => Close();
     }
 }

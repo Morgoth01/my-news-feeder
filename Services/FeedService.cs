@@ -11,6 +11,10 @@ using System.Net.Sockets;
 using System.Collections.Generic;
 using System;
 using System.Threading;
+using System.Net.Http.Headers;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 
 namespace MyNewsFeeder.Services
 {
@@ -18,6 +22,12 @@ namespace MyNewsFeeder.Services
     {
         private readonly HttpClient _httpClient;
         private readonly List<string> _lastBlockedFeeds = new List<string>();
+        private readonly string _cacheDirectory = Path.Combine(SettingsService.DataDirectory, "FeedCache", "Profile");
+        private readonly string[] _legacyCacheDirectories = new[] { Environment.CurrentDirectory, AppContext.BaseDirectory }
+            .Select(directory => Path.Combine(SettingsService.DataDirectory, "FeedCache",
+                CacheKey(Path.GetFullPath("feeds.json", directory))))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
         private static readonly string[] AllowedSchemes =
         {
             Uri.UriSchemeHttps
@@ -30,6 +40,10 @@ namespace MyNewsFeeder.Services
             public List<FeedItem> Items { get; init; } = new List<FeedItem>();
             public string BlockedFeedName { get; init; }
         }
+
+        private sealed record CachedFeed(string Options, string ETag, DateTimeOffset? LastModified, List<FeedItem> Items, string HistoryCollectionId = null);
+
+        internal ArticleHistoryStore History { get; set; }
 
         public IReadOnlyList<string> LastBlockedFeeds => _lastBlockedFeeds.AsReadOnly();
 
@@ -80,7 +94,9 @@ namespace MyNewsFeeder.Services
             }
         }
 
-        public async Task<List<FeedItem>> FetchArticlesAsync(List<Feed> feeds, string keywordFilter, int maxItems, IReadOnlyCollection<string> advertisementKeywords = null)
+        public async Task<List<FeedItem>> FetchArticlesAsync(
+            IReadOnlyList<Feed> feeds, string keywordFilter, Func<Feed, int> getMaxItems,
+            IReadOnlyCollection<string> advertisementKeywords = null, bool cachedOnly = false)
         {
             var articles = new List<FeedItem>();
             _lastBlockedFeeds.Clear();
@@ -96,16 +112,21 @@ namespace MyNewsFeeder.Services
             }
 
             var concurrency = Math.Min(MaxConcurrentFeedRequests, enabledFeeds.Count);
+            var history = cachedOnly ? null : History;
+            var historyId = await GetHistoryCollectionIdAsync(history).ConfigureAwait(false);
             using var semaphore = new SemaphoreSlim(Math.Max(1, concurrency));
             var tasks = enabledFeeds
                 .Select((feed, index) => FetchFeedWithConcurrencyAsync(
                     index,
                     feed,
                     keywordFilter,
-                    maxItems,
+                    getMaxItems(feed),
                     hasAdvertisementKeywords,
                     normalizedAdvertisementKeywords,
-                    semaphore))
+                    semaphore,
+                    cachedOnly,
+                    history,
+                    historyId))
                 .ToList();
 
             var results = await Task.WhenAll(tasks).ConfigureAwait(false);
@@ -137,14 +158,18 @@ namespace MyNewsFeeder.Services
             _lastBlockedFeeds.Clear();
             var normalizedAdvertisementKeywords = NormalizeAdvertisementKeywords(advertisementKeywords);
             var hasAdvertisementKeywords = normalizedAdvertisementKeywords.Count > 0;
+            var history = History;
+            var historyId = await GetHistoryCollectionIdAsync(history).ConfigureAwait(false);
 
             var result = await FetchSingleFeedAsync(
                 0,
                 feed,
                 keywordFilter,
-                maxItems,
+                Math.Min(maxItems, feed.MaxArticlesPerFeed ?? maxItems),
                 hasAdvertisementKeywords,
-                normalizedAdvertisementKeywords).ConfigureAwait(false);
+                normalizedAdvertisementKeywords,
+                history: history,
+                historyId: historyId).ConfigureAwait(false);
 
             if (!string.IsNullOrWhiteSpace(result.BlockedFeedName))
             {
@@ -161,7 +186,10 @@ namespace MyNewsFeeder.Services
             int maxItems,
             bool hasAdvertisementKeywords,
             IReadOnlyList<string> normalizedAdvertisementKeywords,
-            SemaphoreSlim semaphore)
+            SemaphoreSlim semaphore,
+            bool cachedOnly,
+            ArticleHistoryStore history,
+            string historyId)
         {
             await semaphore.WaitAsync().ConfigureAwait(false);
             try
@@ -172,7 +200,11 @@ namespace MyNewsFeeder.Services
                     keywordFilter,
                     maxItems,
                     hasAdvertisementKeywords,
-                    normalizedAdvertisementKeywords).ConfigureAwait(false);
+                    normalizedAdvertisementKeywords,
+                    useCache: true,
+                    cachedOnly: cachedOnly,
+                    history: history,
+                    historyId: historyId).ConfigureAwait(false);
             }
             finally
             {
@@ -186,10 +218,19 @@ namespace MyNewsFeeder.Services
             string keywordFilter,
             int maxItems,
             bool hasAdvertisementKeywords,
-            IReadOnlyList<string> normalizedAdvertisementKeywords)
+            IReadOnlyList<string> normalizedAdvertisementKeywords,
+            bool useCache = false,
+            bool cachedOnly = false,
+            ArticleHistoryStore history = null,
+            string historyId = null)
         {
             if (!TryNormalizeFeedUrl(feed.Url, out var normalizedUrl))
             {
+                if (cachedOnly)
+                {
+                    return new FeedFetchResult { Index = index };
+                }
+
                 return new FeedFetchResult
                 {
                     Index = index,
@@ -209,12 +250,57 @@ namespace MyNewsFeeder.Services
                 };
             }
 
+            var cachePath = useCache ? Path.Combine(_cacheDirectory,
+                CacheKey(normalizedUrl) + (string.IsNullOrEmpty(keywordFilter) ? ".json" : ".filtered.json")) : null;
+            var options = useCache ? JsonSerializer.Serialize(new { keywordFilter = keywordFilter ?? string.Empty, maxItems, normalizedAdvertisementKeywords }) : null;
+            var cached = useCache ? await ReadCacheAsync(cachePath, options).ConfigureAwait(false) : null;
+            var usedLegacyCache = false;
+            if (useCache && cached == null && !File.Exists(cachePath))
+            {
+                foreach (var directory in _legacyCacheDirectories)
+                {
+                    cached = await ReadCacheAsync(Path.Combine(directory, Path.GetFileName(cachePath)), options).ConfigureAwait(false);
+                    if (cached == null) continue;
+                    usedLegacyCache = true;
+                    break;
+                }
+            }
+            if (cached?.Items != null)
+            {
+                foreach (var item in cached.Items)
+                {
+                    item.FeedName = feed.Name;
+                    item.FeedUrl = feed.Url;
+                }
+            }
+
+            if (cachedOnly)
+            {
+                return new FeedFetchResult { Index = index, Items = cached?.Items ?? new List<FeedItem>() };
+            }
+
             try
             {
-                using var response = await _httpClient.GetAsync(normalizedUrl, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
+                using var timeout = new CancellationTokenSource(_httpClient.Timeout);
+                using var request = new HttpRequestMessage(HttpMethod.Get, normalizedUrl);
+                if (cached != null && (historyId == null || cached.HistoryCollectionId == historyId))
+                {
+                    if (EntityTagHeaderValue.TryParse(cached.ETag, out var etag))
+                    {
+                        request.Headers.IfNoneMatch.Add(etag);
+                    }
+                    request.Headers.IfModifiedSince = cached.LastModified;
+                }
+
+                using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
+                if (response.StatusCode == HttpStatusCode.NotModified && cached?.Items != null)
+                {
+                    if (usedLegacyCache) await WriteCacheAsync(cachePath, cached).ConfigureAwait(false);
+                    return new FeedFetchResult { Index = index, Items = cached.Items };
+                }
                 response.EnsureSuccessStatusCode();
 
-                using var stream = await OpenDecodedFeedStreamAsync(response.Content).ConfigureAwait(false);
+                using var stream = await OpenDecodedFeedStreamAsync(response.Content, timeout.Token).ConfigureAwait(false);
                 using var xmlReader = XmlReader.Create(stream);
                 var syndicationFeed = SyndicationFeed.Load(xmlReader);
 
@@ -222,45 +308,53 @@ namespace MyNewsFeeder.Services
 
                 // Pull extra items when ad filtering is enabled to still fill the requested count.
                 var maxFetch = hasAdvertisementKeywords ? maxItems * 4 : maxItems;
-                var candidates = syndicationFeed.Items
-                    .Where(item =>
-                        string.IsNullOrEmpty(keywordFilter) ||
-                        item.Title.Text.Contains(keywordFilter, StringComparison.OrdinalIgnoreCase) ||
-                        (item.Summary?.Text?.Contains(keywordFilter, StringComparison.OrdinalIgnoreCase) ?? false))
-                    .Take(maxFetch);
-
-                int addedNonAds = 0;
-
-                foreach (var item in candidates)
+                var observed = historyId == null ? null : new List<ObservedArticle>();
+                var displayCandidates = 0;
+                foreach (var item in syndicationFeed.Items)
                 {
+                    var eligibleForDisplay = feedItems.Count < maxItems && displayCandidates < maxFetch &&
+                        (string.IsNullOrEmpty(keywordFilter) ||
+                         (item.Title?.Text?.Contains(keywordFilter, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                         (item.Summary?.Text?.Contains(keywordFilter, StringComparison.OrdinalIgnoreCase) ?? false));
+                    if (eligibleForDisplay) displayCandidates++;
+                    if (!eligibleForDisplay && observed == null)
+                    {
+                        if (feedItems.Count >= maxItems || displayCandidates >= maxFetch) break;
+                        continue;
+                    }
+
                     var feedItem = new FeedItem
                     {
                         FeedName = feed.Name,
                         FeedUrl = feed.Url,
-                        Title = item.Title.Text,
+                        Title = item.Title?.Text ?? string.Empty,
                         Description = item.Summary?.Text ?? string.Empty,
-                        Link = item.Links.FirstOrDefault()?.Uri.ToString() ?? string.Empty,
+                        Link = item.Links.FirstOrDefault()?.Uri?.ToString() ?? string.Empty,
                         PublicationDate = item.PublishDate.DateTime
                     };
 
-                    if (hasAdvertisementKeywords)
+                    if (hasAdvertisementKeywords && IsAdvertisement(feedItem, item, normalizedAdvertisementKeywords))
                     {
-                        feedItem.IsAdvertisement = IsAdvertisement(feedItem, item, normalizedAdvertisementKeywords);
-                        if (feedItem.IsAdvertisement)
-                        {
-                            continue; // skip ads when filtering
-                        }
+                        continue;
                     }
 
-                    feedItems.Add(feedItem);
-                    if (hasAdvertisementKeywords)
+                    if (observed != null)
                     {
-                        addedNonAds++;
-                        if (addedNonAds >= maxItems)
-                        {
-                            break;
-                        }
+                        var published = item.PublishDate == DateTimeOffset.MinValue ? (DateTimeOffset?)null : item.PublishDate;
+                        var identity = !string.IsNullOrWhiteSpace(item.Id) ? "id:" + item.Id.Trim()
+                            : !string.IsNullOrWhiteSpace(feedItem.Link) ? "url:" + feedItem.Link.Trim()
+                            : $"title:{feedItem.Title}\n{published?.ToUnixTimeSeconds()}\n{feedItem.Description}";
+                        observed.Add(new ObservedArticle(CacheKey(identity), feedItem.Title, feedItem.Description, feedItem.Link, published));
                     }
+                    if (eligibleForDisplay) feedItems.Add(feedItem);
+                }
+
+                var recordedHistoryId = await TryRecordHistoryAsync(history, historyId, normalizedUrl, feed.Name, observed).ConfigureAwait(false);
+
+                if (useCache)
+                {
+                    await WriteCacheAsync(cachePath, new CachedFeed(options, response.Headers.ETag?.ToString(),
+                        response.Content.Headers.LastModified, feedItems, recordedHistoryId)).ConfigureAwait(false);
                 }
 
                 return new FeedFetchResult
@@ -271,28 +365,85 @@ namespace MyNewsFeeder.Services
             }
             catch (Exception ex)
             {
-                return new FeedFetchResult
+                var items = cached?.Items ?? new List<FeedItem>();
+                items.Add(new FeedItem
                 {
-                    Index = index,
-                    Items = new List<FeedItem>
-                    {
-                        new FeedItem
-                        {
-                            FeedName = feed.Name,
-                            FeedUrl = feed.Url,
-                            Title = $"[ERROR] {ex.Message}",
-                            Description = string.Empty,
-                            Link = string.Empty,
-                            PublicationDate = DateTime.MinValue
-                        }
-                    }
-                };
+                    FeedName = feed.Name,
+                    FeedUrl = feed.Url,
+                    Title = $"[ERROR] {ex.Message}",
+                    Description = string.Empty,
+                    Link = string.Empty,
+                    PublicationDate = DateTime.MinValue
+                });
+                return new FeedFetchResult { Index = index, Items = items };
             }
         }
 
-        private static async Task<Stream> OpenDecodedFeedStreamAsync(HttpContent content)
+        private static string CacheKey(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
+
+        private static async Task<string> GetHistoryCollectionIdAsync(ArticleHistoryStore history)
         {
-            var bytes = await content.ReadAsByteArrayAsync().ConfigureAwait(false);
+            if (history == null) return null;
+            try { return await history.GetCollectionIdAsync().ConfigureAwait(false); }
+            catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                System.Diagnostics.Trace.TraceWarning("Could not open article history: {0}", ex.Message);
+                return null;
+            }
+        }
+
+        private static async Task<string> TryRecordHistoryAsync(ArticleHistoryStore history, string id,
+            string feedUrl, string feedName, List<ObservedArticle> articles)
+        {
+            if (id == null) return null;
+            try
+            {
+                await history.RecordFeedAsync(feedUrl, feedName, articles).ConfigureAwait(false);
+                return id;
+            }
+            catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                System.Diagnostics.Trace.TraceWarning("Could not write article history: {0}", ex.Message);
+                return null;
+            }
+        }
+
+        private static async Task<CachedFeed> ReadCacheAsync(string path, string options)
+        {
+            try
+            {
+                await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 4096, useAsync: true);
+                var cached = await JsonSerializer.DeserializeAsync<CachedFeed>(stream).ConfigureAwait(false);
+                return cached?.Items != null && cached.Options == options && cached.Items.All(item => item != null) ? cached : null;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+            {
+                return null;
+            }
+        }
+
+        private static async Task WriteCacheAsync(string path, CachedFeed cached)
+        {
+            var temporaryPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(path));
+                await using (var stream = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, useAsync: true))
+                {
+                    await JsonSerializer.SerializeAsync(stream, cached).ConfigureAwait(false);
+                }
+                File.Move(temporaryPath, path, overwrite: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+            {
+                try { File.Delete(temporaryPath); }
+                catch (Exception cleanupError) when (cleanupError is IOException or UnauthorizedAccessException) { }
+            }
+        }
+
+        private static async Task<Stream> OpenDecodedFeedStreamAsync(HttpContent content, CancellationToken cancellationToken = default)
+        {
+            var bytes = await content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
             var stream = new MemoryStream(bytes, writable: false);
 
             if (bytes.Length >= 2 && bytes[0] == 0x1F && bytes[1] == 0x8B)

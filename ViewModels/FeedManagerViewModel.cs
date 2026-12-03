@@ -284,6 +284,7 @@ namespace MyNewsFeeder.ViewModels
         private void Feed_PropertyChanged(object sender, PropertyChangedEventArgs e)
         {
             if (e.PropertyName == nameof(Feed.IsEnabled) ||
+                e.PropertyName == nameof(Feed.MaxArticlesPerFeed) ||
                 e.PropertyName == nameof(Feed.IsImportant) ||
                 e.PropertyName == nameof(Feed.Category) ||
                 e.PropertyName == nameof(Feed.Name) ||
@@ -698,6 +699,9 @@ namespace MyNewsFeeder.ViewModels
                     Url = xmlUrl ?? string.Empty,
                     IsEnabled = ParseOpmlBooleanAttribute(outline, "isEnabled", defaultValue: true),
                     IsImportant = ParseOpmlBooleanAttribute(outline, "isImportant", defaultValue: false),
+                    MaxArticlesPerFeed = int.TryParse(GetAttributeValue(outline, "maxArticlesPerFeed"), out var articleLimit)
+                        ? articleLimit
+                        : null,
                     Category = NormalizeCategoryName(resolvedCategory)
                 };
 
@@ -943,7 +947,8 @@ namespace MyNewsFeeder.ViewModels
                 new XAttribute("xmlUrl", safeUrl),
                 new XAttribute("category", safeCategory),
                 new XAttribute("isEnabled", feed?.IsEnabled == false ? "false" : "true"),
-                new XAttribute("isImportant", feed?.IsImportant == true ? "true" : "false"));
+                new XAttribute("isImportant", feed?.IsImportant == true ? "true" : "false"),
+                feed?.MaxArticlesPerFeed is int articleLimit ? new XAttribute("maxArticlesPerFeed", articleLimit) : null);
         }
 
         // JSON Export

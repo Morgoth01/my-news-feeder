@@ -21,6 +21,10 @@ Dive into your favorite feeds without distractions!</div>
 Find the latest release and notes here:
 **https://github.com/Morgoth01/my-news-feeder/releases**
 
+Open My News Feeder as usual. If you see a message saying .NET is missing, install the **.NET 10 Desktop Runtime for Windows (x64)** from the [Microsoft download page](https://dotnet.microsoft.com/en-us/download/dotnet/10.0), then open the app again.
+
+The **.NET 10 SDK** is only needed if you want to build the app yourself from its source code.
+
 ## Note
 
 Currently, the app only supports publicly accessible RSS/Atom feeds.
@@ -48,6 +52,9 @@ For the complete User Guide and detailed feature documentation, see the Wiki: [h
 | System.Drawing.Common      | Image/icon processing (notification assets)| MIT                              | https://www.nuget.org/packages/System.Drawing.Common                 |
 | System.ServiceModel.Syndication | RSS/Atom syndication feed parsing     | MIT                              | https://www.nuget.org/packages/System.ServiceModel.Syndication       |
 | Microsoft.Toolkit.Uwp.Notifications | Windows toast notification builder/helpers | MIT                     | https://www.nuget.org/packages/Microsoft.Toolkit.Uwp.Notifications   |
+| HtmlAgilityPack            | HTML parsing                               | MIT                              | https://www.nuget.org/packages/HtmlAgilityPack                       |
+| Microsoft.Extensions.Logging.Abstractions | Logging interfaces          | MIT                              | https://www.nuget.org/packages/Microsoft.Extensions.Logging.Abstractions |
+| Microsoft.Data.Sqlite / SQLite | Local, searchable article history       | MIT / public domain              | https://learn.microsoft.com/en-us/dotnet/standard/data/sqlite/        |
 
 
 ## Ad Blocker Filter Lists

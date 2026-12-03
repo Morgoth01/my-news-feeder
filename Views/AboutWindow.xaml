@@ -63,6 +63,18 @@
                     </StackPanel>
                 </materialDesign:Card>
 
+                <materialDesign:Card Padding="16" Margin="0,0,0,16"
+                                     Background="{DynamicResource AppPanelBrush}"
+                                     BorderBrush="{DynamicResource AppStrokeBrush}" BorderThickness="1">
+                    <StackPanel>
+                        <TextBlock Text="User Data" FontSize="16" FontWeight="Bold" Margin="0,0,0,8"/>
+                        <TextBlock Text="Your settings, feeds, and article history are stored in your Windows user folder."
+                                   TextWrapping="Wrap" Margin="0,0,0,8"/>
+                        <Button Content="Open Data Folder" Click="OpenDataFolder_Click"
+                                HorizontalAlignment="Left" Style="{StaticResource AppSecondaryButtonStyle}"/>
+                    </StackPanel>
+                </materialDesign:Card>
+
                 <!-- Update Check -->
                 <materialDesign:Card Padding="16" Margin="0,0,0,16"
                                      Background="{DynamicResource AppPanelBrush}"
@@ -87,6 +99,13 @@
                         <TextBlock Text="Check for the latest version"
                                    FontSize="12"
                                    Foreground="{DynamicResource MaterialDesignBodyLight}"/>
+                        <TextBlock Margin="0,8,0,0">
+                            <Hyperlink NavigateUri="https://github.com/Morgoth01/my-news-feeder/releases"
+                                       RequestNavigate="Hyperlink_RequestNavigate"
+                                       Foreground="{DynamicResource AppBrandBrush}">
+                                Release Notes
+                            </Hyperlink>
+                        </TextBlock>
                     </StackPanel>
                 </materialDesign:Card>
 
@@ -175,6 +194,39 @@
                                 <TextBlock Text="Microsoft.Toolkit.Uwp.Notifications" FontWeight="SemiBold"/>
                                 <TextBlock Text="MIT License" 
                                            FontSize="11" 
+                                           Foreground="{DynamicResource MaterialDesignBodyLight}"/>
+                            </StackPanel>
+                        </StackPanel>
+
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                            <materialDesign:PackIcon Kind="CodeTags"
+                                                     VerticalAlignment="Center"
+                                                     Margin="0,0,8,0"/>
+                            <StackPanel>
+                                <TextBlock Text="Html Agility Pack" FontWeight="SemiBold"/>
+                                <TextBlock Text="MIT License"
+                                           FontSize="11"
+                                           Foreground="{DynamicResource MaterialDesignBodyLight}"/>
+                            </StackPanel>
+                        </StackPanel>
+
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                            <materialDesign:PackIcon Kind="TextBoxOutline"
+                                                     VerticalAlignment="Center"
+                                                     Margin="0,0,8,0"/>
+                            <StackPanel>
+                                <TextBlock Text="Microsoft.Extensions.Logging.Abstractions" FontWeight="SemiBold"/>
+                                <TextBlock Text="MIT License"
+                                           FontSize="11"
+                                           Foreground="{DynamicResource MaterialDesignBodyLight}"/>
+                            </StackPanel>
+                        </StackPanel>
+
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                            <materialDesign:PackIcon Kind="DatabaseOutline" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                            <StackPanel>
+                                <TextBlock Text="Microsoft.Data.Sqlite and SQLite" FontWeight="SemiBold"/>
+                                <TextBlock Text="MIT License and public domain" FontSize="11"
                                            Foreground="{DynamicResource MaterialDesignBodyLight}"/>
                             </StackPanel>
                         </StackPanel>

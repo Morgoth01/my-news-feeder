@@ -621,7 +621,7 @@ namespace MyNewsFeeder.ViewModels
                     var title = string.IsNullOrWhiteSpace(item.Title) ? "(untitled)" : item.Title.Trim();
                     var feed = string.IsNullOrWhiteSpace(item.FeedName) ? "Feed" : item.FeedName.Trim();
                     AddLine(TerminalLine.Success($"{i + 1}. {title}"));
-                    AddLine(TerminalLine.Dim($"   {feed}  {item.ReceivedAt:yyyy-MM-dd HH:mm}"));
+                    AddLine(TerminalLine.Dim($"   {feed}  {DateDisplay.Current.FormatDate(item.ReceivedAt)}"));
                 }
             }
 
@@ -1227,7 +1227,7 @@ namespace MyNewsFeeder.ViewModels
         {
             var mode = readerMode ? "READER" : "SUMMARY";
             var link = string.IsNullOrWhiteSpace(item.Link) ? string.Empty : $"\nLINK: {item.Link}";
-            return $"{item.Title}\n{new string('=', Math.Min(80, Math.Max(8, item.Title?.Length ?? 8)))}\nFEED: {item.FeedName}\nDATE: {item.PublicationDate:yyyy-MM-dd HH:mm}\nMODE: {mode}{link}\n\n{body}";
+            return $"{item.Title}\n{new string('=', Math.Min(80, Math.Max(8, item.Title?.Length ?? 8)))}\nFEED: {item.FeedName}\nDATE: {DateDisplay.Current.FormatDate(item.PublicationDate)}\nMODE: {mode}{link}\n\n{body}";
         }
 
         private static string StripAndCollapse(string value)

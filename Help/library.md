@@ -127,6 +127,14 @@ The `Archive` section includes retention controls on the left side.
 - Use `Archive` for long-term storage
 - If the window feels crowded, hide the preview or reduce the controls area on smaller screens
 
+## Article History
+
+Open **History** from the main sidebar to search article titles and RSS summaries, including articles no longer supplied by their publishers. You can filter by feed or the date the app first saw an article. History is collected when feeds refresh and is stored in `%LOCALAPPDATA%\MyNewsFeeder\history.db`, outside the application folder.
+
+Feed and date filters apply immediately. To search for text, enter a term and click **Search** or press **Enter**.
+
+Set the retention period under **Settings → Feed Settings**. History cleanup does not remove pinned, Read Later, or archived articles. Use **Archive** to keep an article beyond the history retention period.
+
 ## Full documentation
 
 - [See full documentation on GitHub Wiki](https://github.com/Morgoth01/my-news-feeder/wiki/My-News-Feeder-3.1.0#library)

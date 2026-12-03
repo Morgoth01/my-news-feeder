@@ -105,6 +105,7 @@ namespace MyNewsFeeder.ViewModels
         private string _nextAutoRefreshDisplay;
         private bool _useCompactArticleCards;
         private bool _pendingDarkMode;
+        private DateDisplayFormat _pendingDateFormat;
         private bool _pendingAutoUpdateCheck;
         private bool _autoUpdatePromptedThisSession;
         private bool _initialRefreshRequested;
@@ -137,6 +138,10 @@ namespace MyNewsFeeder.ViewModels
         private bool _hasImportantNotifications;
         private readonly HashSet<string> _knownArticleLinks = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private bool _hasCompletedInitialRefresh;
+        private bool _hasDisplayedCachedFeeds;
+        private readonly ArticleHistoryStore _articleHistory = new();
+        private int _pendingHistoryRetentionDays = AppSettings.DefaultHistoryRetentionDays;
+        private ArticleHistoryWindow _historyWindow;
         private bool _hasShownEmbeddedBrowserWarmupHintThisSession;
         private DateTime _lastNotificationUtc = DateTime.MinValue;
         private ArchiveWindow _archiveWindow;
@@ -276,12 +281,14 @@ namespace MyNewsFeeder.ViewModels
         public ICommand ArchiveArticleCommand { get; }
         public ICommand ArchiveSelectedArticleCommand { get; }
         public ICommand OpenArchiveWindowCommand { get; }
+        public ICommand OpenArticleHistoryCommand { get; }
         public ICommand OpenFeedAllWindowCommand { get; }
         public ICommand OpenFeedAllWindowForFeedCommand { get; }
         public ICommand OpenLibraryWindowCommand { get; }
         public ICommand OpenReadLaterWindowCommand { get; }
         public ICommand ArticleClickCommand { get; }
         public ICommand OpenArticleInWindowCommand { get; }
+        public ICommand OpenArticleFromContextSelectionCommand { get; }
         public ICommand SelectMainCategoryCommand { get; }
         public ICommand SelectMainFeedCommand { get; }
         public ICommand SelectMainAllArticlesCommand { get; }
@@ -328,7 +335,7 @@ namespace MyNewsFeeder.ViewModels
             }
         }
 
-        private bool IsBackgroundRefreshMode => _hasCompletedInitialRefresh && _settings?.AutoRefresh == true && _settings.LiveRefresh;
+        private bool IsBackgroundRefreshMode => _hasDisplayedCachedFeeds || _hasCompletedInitialRefresh;
 
         public bool IsNotLoading => !_isLoading || IsBackgroundRefreshMode;
         public bool ShowLoadingOverlay => _isLoading && !IsBackgroundRefreshMode;
@@ -835,7 +842,22 @@ namespace MyNewsFeeder.ViewModels
 
         public string FeedSummaryPublicationDate => _currentSelectedItem == null
             ? string.Empty
-            : _currentSelectedItem.PublicationDate.ToString("dd.MM.yyyy HH:mm");
+            : DateDisplay.Current.FormatDate(_currentSelectedItem.PublicationDate);
+
+        public DateDisplayFormat DateFormat => DateDisplay.Current.Format;
+
+        public DateDisplayFormat PendingDateFormat
+        {
+            get => _pendingDateFormat;
+            set
+            {
+                if (_pendingDateFormat == value)
+                    return;
+
+                _pendingDateFormat = value;
+                OnPropertyChanged(nameof(PendingDateFormat));
+            }
+        }
 
         public string FeedSummaryDescription
         {
@@ -1122,7 +1144,13 @@ namespace MyNewsFeeder.ViewModels
             }
 
             _initialRefreshRequested = true;
-            _ = RefreshFeedsAsync();
+            _ = LoadCachedFeedsAndRefreshAsync();
+        }
+
+        private async Task LoadCachedFeedsAndRefreshAsync()
+        {
+            await RefreshFeedsAsync(suppressSummaryBanner: true, cachedOnly: true);
+            await RefreshFeedsAsync();
         }
 
         public bool AutoRefresh
@@ -1178,7 +1206,9 @@ namespace MyNewsFeeder.ViewModels
                 return;
             }
 
-            _maxFeeds = _settings.MaxFeeds > 0 ? _settings.MaxFeeds : 10;
+            _maxFeeds = _settings.MaxFeeds > 0 ? Math.Min(_settings.MaxFeeds, AppSettings.MaxArticlesPerFeedLimit) : 10;
+            PendingHistoryRetentionDays = HistoryRetentionDays;
+            PendingDateFormat = _settings.DateFormat == DateDisplayFormat.US ? DateDisplayFormat.US : DateDisplayFormat.EU;
             _isShowContentAlwaysOn = _settings.IsShowContentAlwaysOn;
             _pendingDarkMode = _settings.DarkMode;
             _pendingAutoRefresh = _settings.AutoRefresh;
@@ -1420,13 +1450,30 @@ namespace MyNewsFeeder.ViewModels
             get => _maxFeeds;
             set
             {
-                var newValue = Math.Max(1, Math.Min(value, 50));
+                var newValue = Math.Clamp(value, 1, AppSettings.MaxArticlesPerFeedLimit);
                 if (_maxFeeds != newValue)
                 {
                     _maxFeeds = newValue;
                     OnPropertyChanged(nameof(MaxFeeds));
                     OnPropertyChanged(nameof(CurrentFeedSettingsDisplay));
                 }
+            }
+        }
+
+        internal int HistoryRetentionDays => Math.Clamp(_settings?.HistoryRetentionDays ?? AppSettings.DefaultHistoryRetentionDays,
+            0, AppSettings.MaxHistoryRetentionDays);
+
+        internal ArticleHistoryStore HistoryCollector => HistoryRetentionDays > 0 ? _articleHistory : null;
+
+        public int PendingHistoryRetentionDays
+        {
+            get => _pendingHistoryRetentionDays;
+            set
+            {
+                var days = Math.Clamp(value, 0, AppSettings.MaxHistoryRetentionDays);
+                if (_pendingHistoryRetentionDays == days) return;
+                _pendingHistoryRetentionDays = days;
+                OnPropertyChanged(nameof(PendingHistoryRetentionDays));
             }
         }
 
@@ -1513,9 +1560,10 @@ namespace MyNewsFeeder.ViewModels
         {
             get
             {
-                var totalFeeds = _feeds?.Count(f => f.IsEnabled) ?? 0;
-                var totalArticles = totalFeeds * MaxFeeds;
-                return $"Currently loading {MaxFeeds} articles from {totalFeeds} feeds (≈{totalArticles} total articles)";
+                var enabledFeeds = _feeds?.Where(f => f.IsEnabled).ToList() ?? new List<Feed>();
+                var totalFeeds = enabledFeeds.Count;
+                var totalArticles = enabledFeeds.Sum(f => f.MaxArticlesPerFeed ?? MaxFeeds);
+                return $"Enabled feeds: {totalFeeds:N0} · Up to {totalArticles:N0} articles total";
             }
         }
 
@@ -1624,6 +1672,7 @@ namespace MyNewsFeeder.ViewModels
                 ResetPendingSettingsFromActiveSettings();
             }
 
+            DateDisplay.Current.Format = PendingDateFormat;
             SyncImportantNotificationSettingsFromService();
 
             _filterDebounceTimer.Interval = TimeSpan.FromMilliseconds(120);
@@ -1710,7 +1759,7 @@ namespace MyNewsFeeder.ViewModels
             _sectionNeedsFilterApply[_myFeedsSection] = true;
             SelectedSection = _myFeedsSection;
             Keyword = _settings.KeywordFilter ?? string.Empty;
-            _maxFeeds = _settings.MaxFeeds > 0 ? _settings.MaxFeeds : 10;
+            _maxFeeds = _settings.MaxFeeds > 0 ? Math.Min(_settings.MaxFeeds, AppSettings.MaxArticlesPerFeedLimit) : 10;
             IsShowContentAlwaysOn = _settings.IsShowContentAlwaysOn;
             _useCompactArticleCards = _settings.UseCompactArticleCards;
             OnPropertyChanged(nameof(UseCompactArticleCards));
@@ -1797,12 +1846,22 @@ namespace MyNewsFeeder.ViewModels
             ArchiveArticleCommand = new RelayCommand(param => ExecuteForCommandItems(param, ArchiveArticle));
             ArchiveSelectedArticleCommand = new RelayCommand(_ => ArchiveSelectedArticle(), _ => _currentSelectedItem != null);
             OpenArchiveWindowCommand = new RelayCommand(_ => ShowLibraryWindow(LibrarySectionMode.Archive));
+            OpenArticleHistoryCommand = new RelayCommand(_ => ShowArticleHistoryWindow());
             OpenLibraryWindowCommand = new RelayCommand(_ => ShowLibraryWindow(LibrarySectionMode.Pinned));
             OpenReadLaterWindowCommand = new RelayCommand(_ => ShowLibraryWindow(LibrarySectionMode.ReadLater));
             OpenFeedAllWindowCommand = new RelayCommand(param => ShowFeedAllWindow(param as FeedGroupViewModel), param => param is FeedGroupViewModel);
             OpenFeedAllWindowForFeedCommand = new RelayCommand(param => ShowFeedAllWindow(param as Feed), param => param is Feed feed && !string.IsNullOrWhiteSpace(feed.Url));
             ArticleClickCommand = new RelayCommand(param => OnArticleSelected(param as FeedItem), param => param is FeedItem);
             OpenArticleInWindowCommand = new RelayCommand(param => _ = OpenArticleInWindowAsync(param as FeedItem), param => param is FeedItem);
+            OpenArticleFromContextSelectionCommand = new RelayCommand(
+                param =>
+                {
+                    if (param is IReadOnlyList<FeedItem> items && items is [FeedItem item])
+                    {
+                        _ = OpenArticleInWindowAsync(item);
+                    }
+                },
+                param => param is IReadOnlyList<FeedItem> items && items is [FeedItem]);
             SelectMainCategoryCommand = new RelayCommand(param => SelectMainCategory(param as CategoryGroupViewModel), param => param is CategoryGroupViewModel);
             SelectMainFeedCommand = new RelayCommand(param => SelectMainFeed(param as FeedGroupViewModel), param => param is FeedGroupViewModel);
             SelectMainAllArticlesCommand = new RelayCommand(_ => SelectMainAllArticles());
@@ -3125,7 +3184,7 @@ namespace MyNewsFeeder.ViewModels
             SaveSettingsPreservingImportantNotifications();
         }
 
-        private void ApplyStoredStateToExternalItem(FeedItem item)
+        internal void ApplyStoredStateToExternalItem(FeedItem item)
         {
             if (item == null)
             {
@@ -3195,6 +3254,21 @@ namespace MyNewsFeeder.ViewModels
             }
 
             return removedCount;
+        }
+
+        private void ShowArticleHistoryWindow()
+        {
+            if (_historyWindow != null)
+            {
+                if (_historyWindow.WindowState == WindowState.Minimized) _historyWindow.WindowState = WindowState.Normal;
+                _historyWindow.Activate();
+                return;
+            }
+
+            var window = new ArticleHistoryWindow(this, _articleHistory) { Owner = Application.Current?.MainWindow };
+            window.Closed += (_, _) => _historyWindow = null;
+            _historyWindow = window;
+            WindowThemeHelper.ShowPrepared(window);
         }
 
         private void ShowLibraryWindow(LibrarySectionMode initialMode)
@@ -3304,6 +3378,7 @@ namespace MyNewsFeeder.ViewModels
                 Url = feed.Url,
                 Category = feed.Category,
                 IsEnabled = feed.IsEnabled,
+                MaxArticlesPerFeed = feed.MaxArticlesPerFeed,
                 IsImportant = feed.IsImportant
             };
         }
@@ -3911,7 +3986,7 @@ namespace MyNewsFeeder.ViewModels
         <div class='article-title'>{System.Web.HttpUtility.HtmlEncode(feedItem.Title)}</div>
         <div class='article-meta'>
             <span class='feed-source'>{System.Web.HttpUtility.HtmlEncode(feedItem.FeedName)}</span> • 
-            {feedItem.PublicationDate:yyyy-MM-dd HH:mm}
+            {DateDisplay.Current.FormatDate(feedItem.PublicationDate)}
         </div>
     </div>
     <div class='article-content'>
@@ -4105,7 +4180,7 @@ namespace MyNewsFeeder.ViewModels
 
                 // Reload feeds and refresh the tree
                 _feeds = _settingsService.LoadFeeds();
-                _ = RefreshFeedsAsync();
+                _ = RefreshFeedsAsync(waitForCurrentRefresh: true);
             }
         }
 
@@ -4267,7 +4342,7 @@ namespace MyNewsFeeder.ViewModels
                 var message = $"Enhanced AdBlocker Statistics:\n\n" +
                     $"Blocked Domains: {stats.domains:N0}\n" +
                     $"Blocked Patterns: {stats.patterns:N0}\n" +
-                    $"Last Update: {detailedStats.lastUpdate:yyyy-MM-dd HH:mm}\n\n";
+                    $"Last Update: {(detailedStats.lastUpdate == DateTime.MinValue ? "—" : DateDisplay.Current.FormatDate(detailedStats.lastUpdate))}\n\n";
 
                 if (detailedStats.availableLists.Count > 0)
                 {
@@ -5652,7 +5727,7 @@ namespace MyNewsFeeder.ViewModels
 
         private static List<FeedItem> RemoveCrossFeedDuplicates(
             IEnumerable<FeedItem> items,
-            int? perFeedQuota = null,
+            IReadOnlyDictionary<string, int> perFeedQuotas = null,
             IReadOnlyList<string> preferredFeedOrder = null)
         {
             var deduplicated = new List<FeedItem>();
@@ -5671,14 +5746,13 @@ namespace MyNewsFeeder.ViewModels
                 return deduplicated;
             }
 
-            if (!perFeedQuota.HasValue || perFeedQuota.Value <= 0)
+            if (perFeedQuotas == null)
             {
                 deduplicated.AddRange(DeduplicateLinear(articleItems));
                 deduplicated.AddRange(technicalItems);
                 return deduplicated;
             }
 
-            var perFeedLimit = perFeedQuota.Value;
             var feedBuckets = articleItems
                 .GroupBy(GetFeedDedupeKey)
                 .ToDictionary(
@@ -5701,7 +5775,7 @@ namespace MyNewsFeeder.ViewModels
 
                 foreach (var feedKey in orderedFeedKeys)
                 {
-                    if (bucketCounts[feedKey] >= perFeedLimit)
+                    if (bucketCounts[feedKey] >= perFeedQuotas.GetValueOrDefault(feedKey, int.MaxValue))
                     {
                         continue;
                     }
@@ -5835,14 +5909,14 @@ namespace MyNewsFeeder.ViewModels
 
         private static string GetFeedDedupeKey(FeedItem item)
         {
-            if (!string.IsNullOrWhiteSpace(item?.FeedName))
-            {
-                return item.FeedName.Trim();
-            }
-
             if (!string.IsNullOrWhiteSpace(item?.FeedUrl))
             {
                 return item.FeedUrl.Trim();
+            }
+
+            if (!string.IsNullOrWhiteSpace(item?.FeedName))
+            {
+                return item.FeedName.Trim();
             }
 
             return "Feed";
@@ -5984,15 +6058,19 @@ namespace MyNewsFeeder.ViewModels
             return builder.ToString().Trim();
         }
 
-        private async Task RefreshFeedsAsync(bool suppressSummaryBanner = false)
+        private async Task RefreshFeedsAsync(bool suppressSummaryBanner = false, bool cachedOnly = false, bool waitForCurrentRefresh = false)
         {
-            if (!await _refreshLock.WaitAsync(0))
+            if (waitForCurrentRefresh)
+            {
+                await _refreshLock.WaitAsync();
+            }
+            else if (!await _refreshLock.WaitAsync(0))
             {
                 return;
             }
 
             IsLoading = true;
-            var completeInitialRefreshAfterLoad = !_hasCompletedInitialRefresh;
+            var completeInitialRefreshAfterLoad = !cachedOnly && !_hasCompletedInitialRefresh;
             string linkToRestore = null;
             string refreshSummaryMessage = null;
             List<FeedItem> notificationCandidates = null;
@@ -6003,8 +6081,15 @@ namespace MyNewsFeeder.ViewModels
             {
                 await Application.Current.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Render);
 
-                // Capture current scroll offset (view will provide it)
-                _lastTreeScrollOffset = RequestTreeScrollOffset?.Invoke() ?? 0;
+                if (!cachedOnly)
+                {
+                    _feedService.History = HistoryCollector;
+                    try { await _articleHistory.PruneAsync(HistoryRetentionDays); }
+                    catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or System.IO.IOException or UnauthorizedAccessException or InvalidOperationException)
+                    {
+                        Trace.TraceWarning("Could not clean up article history: {0}", ex.Message);
+                    }
+                }
 
                 if (_feeds.Count == 0)
                 {
@@ -6040,29 +6125,50 @@ namespace MyNewsFeeder.ViewModels
                     GetSectionMaxPerFeed(_pinnedSection) +
                     GetSectionMaxPerFeed(_readLaterSection) +
                     GetSectionMaxPerFeed(_archivedSection));
-                var advertisementBuffer = (_settings.AdvertisementFilterEnabled && advertisementKeywords.Count > 0)
-                    ? Math.Min(MaxExtraPerFeed, MaxFeeds) // over-fetch to replace filtered ads
-                    : 0;
-                var targetPerFeed = Math.Max(
-                    MaxFeeds,
-                    Math.Min(MaxFeeds + extraPerFeed + advertisementBuffer, MaxFeeds + MaxExtraPerFeed));
+                var enabledFeeds = _feeds.Where(feed => feed.IsEnabled).ToList();
+                var globalLimit = MaxFeeds;
+                var limitsByUrl = enabledFeeds
+                    .Where(feed => !string.IsNullOrWhiteSpace(feed.Url))
+                    .GroupBy(feed => feed.Url, StringComparer.OrdinalIgnoreCase)
+                    .ToDictionary(group => group.Key, group => group.First().MaxArticlesPerFeed ?? globalLimit, StringComparer.OrdinalIgnoreCase);
+                int GetFetchLimit(Feed feed)
+                {
+                    var limit = feed.MaxArticlesPerFeed ?? globalLimit;
+                    var advertisementBuffer = advertisementKeywords.Count > 0 ? Math.Min(MaxExtraPerFeed, limit) : 0;
+                    return limit + Math.Min(MaxExtraPerFeed, extraPerFeed + advertisementBuffer);
+                }
+                var fetchLimitsByUrl = enabledFeeds
+                    .Where(feed => !string.IsNullOrWhiteSpace(feed.Url))
+                    .GroupBy(feed => feed.Url, StringComparer.OrdinalIgnoreCase)
+                    .ToDictionary(group => group.Key, group => GetFetchLimit(group.First()), StringComparer.OrdinalIgnoreCase);
+                List<FeedItem> ApplyFeedLimits(IEnumerable<FeedItem> source) => source
+                    .GroupBy(item => item.FeedUrl ?? string.Empty, StringComparer.OrdinalIgnoreCase)
+                    .SelectMany(group => group.OrderByDescending(item => item.PublicationDate)
+                        .Take(limitsByUrl.GetValueOrDefault(group.Key, globalLimit)))
+                    .ToList();
 
                 var items = await _feedService.FetchArticlesAsync(
-                    _feeds,
+                    enabledFeeds,
                     Keyword,
-                    targetPerFeed,
-                    advertisementKeywords.Count > 0 ? advertisementKeywords : null);
+                    GetFetchLimit,
+                    advertisementKeywords,
+                    cachedOnly);
+
+                if (cachedOnly && items.Count == 0)
+                {
+                    return;
+                }
 
                 // The main-window keyword search must not influence "important keyword"
                 // notifications. When a search filter is active, notifications are evaluated
                 // from a second unfiltered feed snapshot.
-                if (_settings.EnableNotifications && !string.IsNullOrWhiteSpace(Keyword))
+                if (!cachedOnly && _settings.EnableNotifications && !string.IsNullOrWhiteSpace(Keyword))
                 {
                     notificationSourceItems = await _feedService.FetchArticlesAsync(
-                        _feeds,
+                        enabledFeeds,
                         keywordFilter: null,
-                        maxItems: targetPerFeed,
-                        advertisementKeywords: advertisementKeywords.Count > 0 ? advertisementKeywords : null);
+                        getMaxItems: GetFetchLimit,
+                        advertisementKeywords: advertisementKeywords);
                 }
 
                 var totalEnabledFeeds = _feeds.Count(f => f.IsEnabled);
@@ -6101,21 +6207,21 @@ namespace MyNewsFeeder.ViewModels
                 var itemsBeforeDedupe = items;
 
                 var articlesBeforeDedupe = itemsBeforeDedupe.Count(item => !IsTechnicalFeedEntry(item));
-                var preferredFeedOrder = _feeds
-                    .Where(feed => feed?.IsEnabled == true && !string.IsNullOrWhiteSpace(feed.Name))
-                    .Select(feed => feed.Name.Trim())
+                var preferredFeedOrder = enabledFeeds
+                    .Where(feed => !string.IsNullOrWhiteSpace(feed.Url))
+                    .Select(feed => feed.Url.Trim())
                     .ToList();
 
                 items = RemoveCrossFeedDuplicates(
                     itemsBeforeDedupe,
-                    perFeedQuota: targetPerFeed,
+                    perFeedQuotas: fetchLimitsByUrl,
                     preferredFeedOrder: preferredFeedOrder);
 
                 if (notificationSourceItems != null)
                 {
                     notificationSourceItems = RemoveCrossFeedDuplicates(
                         notificationSourceItems,
-                        perFeedQuota: targetPerFeed,
+                        perFeedQuotas: fetchLimitsByUrl,
                         preferredFeedOrder: preferredFeedOrder);
                 }
 
@@ -6234,22 +6340,11 @@ namespace MyNewsFeeder.ViewModels
 
                 items = regularItems;
 
-                // Clamp items per feed to the configured MaxFeeds for My Feeds display
-                items = items
-                    .GroupBy(i => string.IsNullOrWhiteSpace(i.FeedName) ? "Feed" : i.FeedName)
-                    .SelectMany(g => g
-                        .OrderByDescending(it => it.PublicationDate)
-                        .Take(MaxFeeds))
-                    .ToList();
+                items = ApplyFeedLimits(items);
 
                 if (notificationSourceItems != null)
                 {
-                    notificationSourceItems = notificationSourceItems
-                        .GroupBy(i => string.IsNullOrWhiteSpace(i.FeedName) ? "Feed" : i.FeedName)
-                        .SelectMany(g => g
-                            .OrderByDescending(it => it.PublicationDate)
-                            .Take(MaxFeeds))
-                        .ToList();
+                    notificationSourceItems = ApplyFeedLimits(notificationSourceItems);
                 }
 
                 // Important notifications ignore the main-window search keyword and only use
@@ -6257,9 +6352,12 @@ namespace MyNewsFeeder.ViewModels
                 var visibleItems = items.ToList();
                 var notificationItems = notificationSourceItems ?? visibleItems;
                 var importantKeywords = GetImportantKeywordsForNotifications();
-                notificationCandidates = RemoveCrossFeedDuplicates(
-                    GetNewImportantItemsForNotifications(notificationItems, importantKeywords));
-                UpdateKnownArticleLinks(notificationItems);
+                if (!cachedOnly)
+                {
+                    notificationCandidates = RemoveCrossFeedDuplicates(
+                        GetNewImportantItemsForNotifications(notificationItems, importantKeywords));
+                    UpdateKnownArticleLinks(notificationItems);
+                }
 
                 // Group items by category
                 var categorizedItems = items
@@ -6284,6 +6382,7 @@ namespace MyNewsFeeder.ViewModels
                 desiredCategoryOrder.AddRange(_settings.Categories.Where(c => categorizedItems.ContainsKey(c)));
                 desiredCategoryOrder.AddRange(categorizedItems.Keys.Where(k => !_settings.Categories.Contains(k)));
 
+                _lastTreeScrollOffset = RequestTreeScrollOffset?.Invoke() ?? 0;
                 var previousSelectedLink = SelectedArticleLink?.Trim();
                 _suppressSelectionDuringRefresh = true;
                 await Application.Current.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Background);
@@ -6396,6 +6495,11 @@ namespace MyNewsFeeder.ViewModels
                 RebuildFilterListsForSection(_selectedSection ?? _myFeedsSection, scheduleFilterApply: false);
                 ApplyTreeFilter();
 
+                if (cachedOnly)
+                {
+                    _hasDisplayedCachedFeeds = true;
+                }
+
                 TryNotifyImportantItems(notificationCandidates);
 
                 refreshTimer.Stop();
@@ -6482,7 +6586,10 @@ namespace MyNewsFeeder.ViewModels
                     SelectionRestoreRequested?.Invoke(linkToRestore);
                 }
                 // Always attempt to restore previous scroll position
-                ScrollOffsetRestoreRequested?.Invoke(_lastTreeScrollOffset);
+                if (!cachedOnly || _hasDisplayedCachedFeeds)
+                {
+                    ScrollOffsetRestoreRequested?.Invoke(_lastTreeScrollOffset);
+                }
                 if (!string.IsNullOrWhiteSpace(refreshSummaryMessage) && !suppressSummaryBanner)
                 {
                     SnackbarMessageQueue?.Enqueue(refreshSummaryMessage);
@@ -6496,6 +6603,7 @@ namespace MyNewsFeeder.ViewModels
             try
             {
                 _settings.MaxFeeds = _maxFeeds;
+                _settings.HistoryRetentionDays = PendingHistoryRetentionDays;
                 _settings.IsShowContentAlwaysOn = _isShowContentAlwaysOn;
                 _settings.AutoRefresh = _pendingAutoRefresh;
                 _settings.LiveRefresh = _pendingLiveRefresh;
@@ -6504,6 +6612,7 @@ namespace MyNewsFeeder.ViewModels
                 _settings.AutoRefreshIntervalMinutes = _pendingAutoRefreshIntervalMinutes;
                 _settings.TreeWidth = _pendingTreeWidth;
                 _settings.DarkMode = _pendingDarkMode;
+                _settings.DateFormat = PendingDateFormat;
                 _settings.AutoUpdateCheckEnabled = _autoUpdateEnabledCached;
                 _settings.StartInTerminal = _pendingStartInTerminal;
                 _settings.TerminalThemeName = NormalizeTerminalThemeName(_pendingTerminalThemeName);
@@ -6515,6 +6624,12 @@ namespace MyNewsFeeder.ViewModels
                 _settings.EnableNotifications = _pendingDesktopNotificationsEnabled;
                 _settings.ImportantKeywords = ParseKeywordList(_pendingImportantKeywordsText);
                 SaveSettingsPreservingImportantNotifications();
+                if (DateFormat != _settings.DateFormat)
+                {
+                    DateDisplay.Current.Format = _settings.DateFormat;
+                    OnPropertyChanged(nameof(DateFormat));
+                    OnPropertyChanged(nameof(FeedSummaryPublicationDate));
+                }
 
                 OnPropertyChanged(nameof(CurrentFeedSettingsDisplay));
                 OnPropertyChanged(nameof(MaxFeeds));
@@ -6571,7 +6686,7 @@ namespace MyNewsFeeder.ViewModels
                 _browserService.SetAdBlockerEnabled(_settings.AdBlockerEnabled);
                 _embeddedBrowserSession?.SetAdBlockerEnabled(_settings.AdBlockerEnabled);
 
-                _ = RefreshFeedsAsync();
+                _ = RefreshFeedsAsync(waitForCurrentRefresh: true);
                 SnackbarMessageQueue?.Enqueue("Settings have been saved.");
             }
             catch (Exception ex)
@@ -7919,7 +8034,7 @@ namespace MyNewsFeeder.ViewModels
 
                 if (detailedStats.lastUpdate != DateTime.MinValue)
                 {
-                    message += $"\nLast list update: {detailedStats.lastUpdate:G}";
+                    message += $"\nLast list update: {DateDisplay.Current.FormatDate(detailedStats.lastUpdate)}";
                 }
 
                 if (detailedStats.availableLists.Count > 0)

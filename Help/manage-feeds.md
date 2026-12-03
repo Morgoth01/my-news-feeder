@@ -8,6 +8,7 @@ Use `Manage Feeds` to add, edit, organize, enable or disable, prioritize, import
 - Add new categories.
 - Group feeds by category
 - Edit existing feed name, category, or URL.
+- Set **Max Articles** to 1–200 for an individual feed. Leave it blank to use the global setting. Higher limits can make refreshes slower when many feeds are enabled.
 - Enable or disable a feed without deleting it.
 - Mark a feed as `Important` for priority notifications.
 - Remove feeds you no longer want.
